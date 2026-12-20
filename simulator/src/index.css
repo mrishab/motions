@@ -1,8 +1,134 @@
 @import "tailwindcss";
 
 @layer base {
+  :root {
+    color-scheme: light;
+    --ink: #172033;
+    --muted: #718096;
+    --line: #e6eaf0;
+    --paper: #f4f6f8;
+    --accent: #5268d9;
+  }
+
+  * {
+    box-sizing: border-box;
+  }
+
   body {
     font-family: -apple-system, BlinkMacSystemFont, "Inter", "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+    color: var(--ink);
+    background: var(--paper);
+  }
+}
+
+/* Give the simulator a calmer, more legible hierarchy without changing its physics UI. */
+button {
+  transition: background-color 160ms ease-out, border-color 160ms ease-out,
+    color 160ms ease-out, box-shadow 160ms ease-out, transform 120ms ease-out;
+}
+
+button:active {
+  transform: scale(0.98);
+}
+
+button:focus-visible,
+input:focus-visible,
+[role="button"]:focus-visible {
+  outline: 2px solid #7888ec;
+  outline-offset: 2px;
+}
+
+.value-flash {
+  animation: valueFlash 650ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+@keyframes valueFlash {
+  0% { background-color: #e9edff; }
+  100% { background-color: transparent; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .value-flash {
+    animation: none;
+    background-color: #e9edff;
+  }
+}
+
+aside {
+  background: #fbfcfd !important;
+  border-color: var(--line) !important;
+}
+
+aside > section {
+  padding: 18px 16px !important;
+}
+
+aside > section + section {
+  border-top: 1px solid #edf0f4;
+}
+
+aside section > div:first-child > span,
+aside section > div:first-child > div:first-child {
+  letter-spacing: 0.075em;
+}
+
+/* Presets are a picker, not the whole control panel. Keep the rest of the workflow in view. */
+aside:first-of-type section:first-child > div.space-y-1\.5 {
+  max-height: 230px;
+  overflow: auto;
+  padding-right: 3px;
+}
+
+aside [role="button"] {
+  border-radius: 11px !important;
+  padding: 10px 11px !important;
+}
+
+aside [role="button"]:hover {
+  box-shadow: 0 3px 12px rgb(25 38 62 / 6%);
+}
+
+input:not([type="range"]) {
+  border-radius: 9px;
+}
+
+main {
+  background: #f5f6f3;
+}
+
+main > div:first-child button,
+main > div:first-child > div {
+  box-shadow: 0 6px 24px rgb(28 39 58 / 7%);
+}
+
+/* Control and telemetry rails remain readable, but visually subordinate to the experiment. */
+@media (min-width: 1500px) {
+  main {
+    margin: 10px;
+    border: 1px solid #e3e7e8;
+    border-radius: 16px;
+    overflow: hidden;
+    box-shadow: 0 10px 34px rgb(27 40 59 / 5%);
+  }
+}
+
+@media (max-width: 1100px) {
+  aside {
+    width: 280px !important;
+    min-width: 250px;
+  }
+}
+
+@media (max-width: 760px) {
+  aside {
+    width: min(86vw, 320px) !important;
+    min-width: 0;
+  }
+
+  main > div:first-child {
+    right: 10px !important;
+    top: 10px !important;
+    gap: 5px !important;
   }
 }
 
@@ -26,7 +152,7 @@ input[type="range"]::-webkit-slider-thumb {
   cursor: pointer;
   border: 2px solid #ffffff;
   box-shadow: 0 1px 3px rgba(15, 23, 42, 0.25);
-  transition: transform 0.12s ease;
+  transition: transform 120ms ease-out;
 }
 
 input[type="range"]::-webkit-slider-thumb:hover {

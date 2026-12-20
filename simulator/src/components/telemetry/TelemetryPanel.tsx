@@ -1,9 +1,10 @@
-import React from 'react';
-import { Activity, Compass, Flame, Zap } from 'lucide-react';
+import React, { useState } from 'react';
+import { Activity } from 'lucide-react';
 import { CoordinateConfig, SimulationState } from '../../types/physics';
 import { TelemetrySample } from '../../utils/exportTelemetry';
 import { formatSigned, projectToFrame } from '../../utils/vectorFrame';
 import { TelemetryCharts } from './TelemetryCharts';
+import { directionLabel, displayQuantityValue, formatQuantity, getLayerItems, LAYER_META, LayerId } from '../viewport/layers';
 
 interface TelemetryPanelProps {
   state: SimulationState;
@@ -11,256 +12,101 @@ interface TelemetryPanelProps {
   samples: TelemetrySample[];
   exportPrefix: string;
   onSeek: (t: number) => void;
+  activeLayers: LayerId[];
+  visibleQuantities: string[];
+  hoveredQuantity: string | null;
+  onHoverQuantity: (id: string | null) => void;
+  splitComponents: boolean;
+  pinnedQuantities: string[];
+  onTogglePin: (id: string) => void;
+  precision: number;
+  onChangePrecision: (value: number) => void;
+  valueChanged: boolean;
 }
 
 export const TelemetryPanel: React.FC<TelemetryPanelProps> = ({
-  state,
-  coords,
-  samples,
-  exportPrefix,
-  onSeek,
+  state, coords, samples, exportPrefix, onSeek, activeLayers, visibleQuantities,
+  hoveredQuantity, onHoverQuantity, splitComponents, pinnedQuantities, onTogglePin,
+  precision, onChangePrecision, valueChanged,
 }) => {
-  const { energy, friction, readouts, stepsTrace } = state;
+  const [comparison, setComparison] = useState<Array<{ time: number; values: Array<{ id: string; value: number; unit: string }> }>>([]);
+  const items = getLayerItems(state).filter((item) => activeLayers.includes(item.layer) && visibleQuantities.includes(item.id));
+  const metricFor = (words: string[]) => state.readouts.find((readout) => words.some((word) => readout.label.toLowerCase().includes(word)));
+  const metrics = [
+    { label: 'Flight time', value: metricFor(['flight time', 'time of flight']) },
+    { label: 'Range', value: metricFor(['landing range', 'range']) },
+    { label: 'Max height', value: metricFor(['max height', 'maximum height', 'peak height']) },
+  ];
+  const captureMoment = () => {
+    const snapshot = { time: state.t, values: items.map((item) => ({ id: item.id, value: displayQuantityValue(item), unit: item.unit })) };
+    setComparison((current) => current.length >= 2 ? [snapshot] : [...current, snapshot]);
+  };
+  const velocity = projectToFrame(state.bodyVel.x, state.bodyVel.y, coords);
 
-  const maxEnergy = Math.max(
-    1e-4,
-    Math.abs(energy.K_initial),
-    Math.abs(energy.E_mech),
-    Math.abs(energy.K) +
-      Math.abs(energy.K_rot ?? 0) +
-      Math.abs(energy.U_g) +
-      Math.abs(energy.U_s) +
-      Math.abs(energy.W_nc)
-  );
-
-  const pct = (v: number) => `${Math.min(100, Math.max(0, (Math.abs(v) / maxEnergy) * 100))}%`;
-
-  const regimeBadge = {
-    none: { label: 'FRICTIONLESS / IDEAL', cls: 'bg-slate-100 text-slate-600' },
-    'static-held': {
-      label: 'STATIC · HELD AT REST',
-      cls: 'bg-emerald-50 text-emerald-700 border border-emerald-200',
-    },
-    'static-rolling': {
-      label: 'STATIC · NO-SLIP ROLLING',
-      cls: 'bg-indigo-50 text-indigo-700 border border-indigo-200',
-    },
-    'kinetic-sliding': {
-      label: 'KINETIC · DISSIPATING',
-      cls: 'bg-amber-50 text-amber-800 border border-amber-200',
-    },
-  }[friction.regime];
-
-  const velProj = projectToFrame(state.bodyVel.x, state.bodyVel.y, coords);
-  const accProj = projectToFrame(state.bodyAcc.x, state.bodyAcc.y, coords);
-  const ax1 = velProj.axis1Label;
-  const ax2 = velProj.axis2Label;
-
-  let netFx = 0;
-  let netFy = 0;
-  for (const f of state.forces) {
-    netFx += f.fx;
-    netFy += f.fy;
-  }
-  const netProj = projectToFrame(netFx, netFy, coords);
-
-  return (
-    <aside className="w-84 border-l border-slate-200/90 bg-white overflow-y-auto shrink-0 flex flex-col divide-y divide-slate-100">
-      {/* Acting Vectors as Individual Components */}
-      <section className="p-4 space-y-2.5">
-        <div className="flex items-center justify-between">
-          <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-            <Compass className="w-3.5 h-3.5" />
-            Vector Components (t = {state.t.toFixed(2)} s)
-          </span>
-          <span className="font-mono text-[10px] text-slate-400">
-            ({ax1}, {ax2}) · {coords.rotationDeg}°
-          </span>
+  return <aside className="w-[330px] border-l overflow-y-auto shrink-0 bg-white px-5 py-6">
+    <div className="mb-5">
+      <div className="text-[10px] uppercase tracking-[.13em] font-semibold text-slate-400">Live answers</div>
+      <div className="text-xs text-slate-400 mt-1">Updates as the simulation runs</div>
+    </div>
+    <div className="space-y-2.5">
+      {metrics.map((metric, index) => <div key={metric.label} className={`rounded-2xl p-4 ${index === 0 ? 'bg-indigo-50' : 'bg-slate-50'}`}>
+        <div className="text-xs text-slate-500">{metric.label}</div>
+        <div className={`mt-1 text-[26px] leading-tight font-semibold tracking-tight tabular-nums ${index === 0 ? 'text-indigo-700' : 'text-slate-800'}`}>
+          {metric.value?.value ?? '—'} <span className="text-sm font-medium text-slate-400">{metric.value?.unit}</span>
         </div>
+      </div>)}
+    </div>
 
-        {/* Velocity & Acceleration Components */}
-        <div className="grid grid-cols-2 gap-1.5 font-mono text-[11px]">
-          <div className="bg-teal-50/70 border border-teal-200/70 rounded-lg px-2 py-1.5">
-            <span className="text-[10px] text-teal-700 block">v_{ax1}</span>
-            <span className="font-semibold text-teal-950">{formatSigned(velProj.c1, 2)} m/s</span>
-          </div>
-          <div className="bg-teal-50/70 border border-teal-200/70 rounded-lg px-2 py-1.5">
-            <span className="text-[10px] text-teal-700 block">v_{ax2}</span>
-            <span className="font-semibold text-teal-950">{formatSigned(velProj.c2, 2)} m/s</span>
-          </div>
-          <div className="bg-purple-50/70 border border-purple-200/70 rounded-lg px-2 py-1.5">
-            <span className="text-[10px] text-purple-700 block">a_{ax1}</span>
-            <span className="font-semibold text-purple-950">{formatSigned(accProj.c1, 2)} m/s²</span>
-          </div>
-          <div className="bg-purple-50/70 border border-purple-200/70 rounded-lg px-2 py-1.5">
-            <span className="text-[10px] text-purple-700 block">a_{ax2}</span>
-            <span className="font-semibold text-purple-950">{formatSigned(accProj.c2, 2)} m/s²</span>
-          </div>
+    <section className="mt-5">
+      <div className="mb-2 flex items-center justify-between">
+        <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[.13em] text-slate-400"><Activity size={13} /> Live quantities</div>
+        <button onClick={captureMoment} className="text-[10px] font-medium text-indigo-600 hover:text-indigo-800">Compare moment</button>
+      </div>
+      {items.length ? items.map((item) => <div key={item.id} onMouseEnter={() => onHoverQuantity(item.id)} onMouseLeave={() => onHoverQuantity(null)}
+        onClick={() => item.vector && onTogglePin(item.id)}
+        title={item.vector ? (pinnedQuantities.includes(item.id) ? 'Click to unpin this canvas label' : 'Click to pin this value beside its arrow') : undefined}
+        className={`flex items-center justify-between gap-3 rounded-xl px-3 py-2.5 transition-colors ${item.vector ? 'cursor-pointer' : ''} ${hoveredQuantity === item.id ? 'bg-indigo-50' : 'hover:bg-slate-50'} ${valueChanged ? 'value-flash' : ''}`}>
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: LAYER_META[item.layer].tint }} />
+          <span className="truncate text-xs text-slate-600">{item.name}<span className="ml-1 text-[10px] text-slate-400">{item.symbol}</span></span>
         </div>
+        <span className="shrink-0 text-right font-mono text-xs font-semibold tabular-nums text-slate-800">{formatQuantity(displayQuantityValue(item), precision)} <span className="font-sans text-[10px] font-normal text-slate-400">{item.unit}</span>
+          {item.vector && <small className="block font-sans text-[9px] font-normal text-slate-400">{directionLabel(item)}</small>}
+          {splitComponents && item.vector && <small className="block font-mono text-[9px] font-normal text-slate-400">({formatQuantity(item.vector.x, precision)}, {formatQuantity(item.vector.y, precision)})</small>}
+          {pinnedQuantities.includes(item.id) && <small className="block text-[9px] font-medium text-indigo-500">Pinned</small>}
+        </span>
+      </div>) : <div className="rounded-xl bg-slate-50 px-3 py-3 text-xs text-slate-400">Choose a quantity above to show it.</div>}
+    </section>
 
-        {/* Every Acting Force Broken Down by Component */}
-        <div className="space-y-1 pt-0.5">
-          <div className="grid grid-cols-[1fr_auto_auto] gap-2 px-2 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-            <span>Acting Force</span>
-            <span className="w-16 text-right">F_{ax1} (N)</span>
-            <span className="w-16 text-right">F_{ax2} (N)</span>
-          </div>
-          {state.forces.length === 0 ? (
-            <div className="text-[11px] text-slate-400 px-2 py-1">No forces enabled</div>
-          ) : (
-            state.forces.map((f) => {
-              const p = projectToFrame(f.fx, f.fy, coords);
-              return (
-                <div
-                  key={f.id}
-                  className="grid grid-cols-[1fr_auto_auto] gap-2 items-center px-2 py-1 rounded-md bg-slate-50 text-[11px] font-mono"
-                >
-                  <span className="flex items-center gap-1.5 font-sans font-medium text-slate-800 truncate">
-                    <span
-                      className="w-2 h-2 rounded-full shrink-0"
-                      style={{ backgroundColor: f.color }}
-                    />
-                    {f.label}
-                  </span>
-                  <span className="w-16 text-right text-slate-800">{formatSigned(p.c1, 1)}</span>
-                  <span className="w-16 text-right text-slate-800">{formatSigned(p.c2, 1)}</span>
-                </div>
-              );
-            })
-          )}
-          <div className="grid grid-cols-[1fr_auto_auto] gap-2 items-center px-2 py-1 rounded-md bg-slate-900 text-white text-[11px] font-mono font-semibold">
-            <span className="font-sans">ΣF (Net)</span>
-            <span className="w-16 text-right">{formatSigned(netProj.c1, 1)}</span>
-            <span className="w-16 text-right">{formatSigned(netProj.c2, 1)}</span>
-          </div>
-        </div>
-      </section>
+    {comparison.length > 0 && <section className="mt-4 rounded-xl bg-slate-50 p-3">
+      <div className="mb-2 flex justify-between text-[10px] font-semibold uppercase tracking-wider text-slate-400"><span>Moment comparison</span><button onClick={() => setComparison([])} className="normal-case tracking-normal hover:text-slate-600">Clear</button></div>
+      <div className="grid grid-cols-2 gap-2 text-[10px] text-slate-500">
+        {comparison.map((moment, index) => <div key={`${moment.time}-${index}`}><div className="mb-1 font-medium">t = {moment.time.toFixed(2)} s</div>
+          {moment.values.map((entry) => <div key={entry.id} className="flex justify-between gap-1 font-mono"><span>{getLayerItems(state).find((item) => item.id === entry.id)?.symbol ?? entry.id}</span><span>{formatQuantity(entry.value, precision)} {entry.unit}</span></div>)}
+        </div>)}
+      </div>
+    </section>}
 
-      {/* Live Readouts */}
-      <section className="p-4">
-        <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-2.5">
-          <Activity className="w-3.5 h-3.5" />
-          Problem Readouts
+    <label className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3 text-xs text-slate-500">Precision
+      <select value={precision} onChange={(event) => onChangePrecision(Number(event.target.value))} className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs">
+        {[3, 4, 5, 6].map((value) => <option key={value} value={value}>{value} significant figures</option>)}
+      </select>
+    </label>
+    <details className="mt-5 border-t border-slate-100 pt-4">
+      <summary className="cursor-pointer text-sm font-medium text-slate-700">Details <span className="text-xs text-slate-400">· vectors & forces</span></summary>
+      <div className="mt-4 space-y-3 text-xs">
+        <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Velocity · {state.t.toFixed(2)} s</div>
+        <div className="grid grid-cols-2 gap-2">
+          <div className="rounded-xl bg-slate-50 p-3"><span className="text-slate-400 block">Horizontal</span>{formatSigned(velocity.c1, 2)} m/s</div>
+          <div className="rounded-xl bg-slate-50 p-3"><span className="text-slate-400 block">Vertical</span>{formatSigned(velocity.c2, 2)} m/s</div>
         </div>
-        <div className="space-y-1.5">
-          {readouts.map((r, i) => (
-            <div
-              key={i}
-              className={`flex items-baseline justify-between px-2.5 py-1.5 rounded-lg ${
-                r.highlight ? 'bg-slate-900 text-white' : 'bg-slate-50 text-slate-800'
-              }`}
-            >
-              <span className={`text-[11px] ${r.highlight ? 'text-slate-300' : 'text-slate-500'}`}>
-                {r.label}
-              </span>
-              <span className="font-mono text-xs font-semibold">
-                {r.value}{' '}
-                {r.unit && (
-                  <span
-                    className={`text-[10px] font-normal ${
-                      r.highlight ? 'text-slate-300' : 'text-slate-400'
-                    }`}
-                  >
-                    {r.unit}
-                  </span>
-                )}
-              </span>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      {/* Interactive Live Graphs + CSV/PNG Export */}
-      <TelemetryCharts
-        samples={samples}
-        currentT={state.t}
-        tMax={state.tMax}
-        exportPrefix={exportPrefix}
-        onSeek={onSeek}
-      />
-
-      {/* Energy Telemetry */}
-      <section className="p-4 space-y-2.5">
-        <div className="flex items-center justify-between">
-          <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-            <Zap className="w-3.5 h-3.5" />
-            Energy & Work (J)
-          </span>
-          <span className="font-mono text-[11px] font-semibold text-slate-700">
-            E = {energy.E_mech.toFixed(2)} J
-          </span>
-        </div>
-
-        <div className="space-y-2">
-          {[
-            { label: 'Kinetic (K)', val: energy.K, color: 'bg-blue-500' },
-            ...(energy.K_rot !== undefined
-              ? [{ label: 'Rotational (K_rot)', val: energy.K_rot, color: 'bg-indigo-500' }]
-              : []),
-            { label: 'Potential (U_g)', val: energy.U_g, color: 'bg-emerald-500' },
-            ...(energy.U_s > 0.001
-              ? [{ label: 'Elastic (U_s)', val: energy.U_s, color: 'bg-violet-500' }]
-              : []),
-            { label: 'Non-Cons. (W_nc)', val: energy.W_nc, color: 'bg-amber-500' },
-          ].map((bar) => (
-            <div key={bar.label}>
-              <div className="flex justify-between text-[11px] mb-0.5">
-                <span className="text-slate-500">{bar.label}</span>
-                <span className="font-mono text-slate-800 font-medium">{bar.val.toFixed(2)} J</span>
-              </div>
-              <div className="h-1.5 w-full bg-slate-100 rounded-full overflow-hidden">
-                <div
-                  className={`h-full rounded-full transition-all duration-75 ${bar.color}`}
-                  style={{ width: pct(bar.val) }}
-                />
-              </div>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      {/* Friction Regime */}
-      <section className="p-4 space-y-2">
-        <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-          <Flame className="w-3.5 h-3.5" />
-          Friction & Regime
-        </div>
-        <div
-          className={`inline-flex px-2 py-0.5 rounded-md text-[10px] font-semibold tracking-wide ${regimeBadge.cls}`}
-        >
-          {regimeBadge.label}
-        </div>
-        <p className="text-[11px] text-slate-500 leading-relaxed">{friction.note}</p>
-        {friction.active && friction.normal > 0 && (
-          <div className="grid grid-cols-2 gap-1.5 pt-1 text-[11px] font-mono">
-            <div className="bg-slate-50 px-2 py-1 rounded border border-slate-100">
-              <span className="text-slate-400 block text-[10px]">f_actual</span>
-              {friction.f_actual.toFixed(2)} N
-            </div>
-            <div className="bg-slate-50 px-2 py-1 rounded border border-slate-100">
-              <span className="text-slate-400 block text-[10px]">f_s,max</span>
-              {friction.f_s_max.toFixed(2)} N
-            </div>
-          </div>
-        )}
-      </section>
-
-      {/* Live Physics Trace */}
-      <section className="p-4 space-y-2">
-        <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-          Live Physics Trace
-        </div>
-        <ol className="space-y-1.5 text-[11px] text-slate-600 leading-relaxed">
-          {stepsTrace.map((line, idx) => (
-            <li
-              key={idx}
-              className="bg-slate-50/80 px-2.5 py-1.5 rounded-md border border-slate-100"
-            >
-              {line}
-            </li>
-          ))}
-        </ol>
-      </section>
-    </aside>
-  );
+        <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 pt-2">Forces</div>
+        {state.forces.length ? state.forces.map((force) => <div key={force.id} className="flex justify-between py-1.5 border-b border-slate-100"><span>{force.label}</span><span className="font-mono">{formatQuantity(Math.hypot(force.fx, force.fy), precision)} N</span></div>) : <div className="text-slate-400">No forces enabled</div>}
+      </div>
+    </details>
+    <details className="mt-4 border-t border-slate-100 pt-4">
+      <summary className="cursor-pointer text-sm font-medium text-slate-700">Graph</summary>
+      <div className="mt-3 -mx-2"><TelemetryCharts samples={samples} currentT={state.t} tMax={state.tMax} exportPrefix={exportPrefix} onSeek={onSeek} /></div>
+    </details>
+  </aside>;
 };

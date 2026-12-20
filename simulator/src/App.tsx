@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Camera, Navigation } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Camera } from 'lucide-react';
 import { MODULE_MAP } from './engine';
 import { TopNav } from './components/layout/TopNav';
 import { ProblemCatalogModal } from './components/layout/ProblemCatalogModal';
@@ -7,8 +7,9 @@ import { PlaybackBar } from './components/layout/PlaybackBar';
 import { WorkflowControls } from './components/controls/WorkflowControls';
 import { TelemetryPanel } from './components/telemetry/TelemetryPanel';
 import { SketchCanvas2D } from './components/viewport/SketchCanvas2D';
+import { getLayerItems, LAYER_META, LayerId } from './components/viewport/layers';
 import { Scene3D } from './components/viewport/Scene3D';
-import { CatalogProblem } from './data/problemCatalog';
+import { CatalogProblem, PROBLEM_CATALOG } from './data/problemCatalog';
 import { useHashRoute } from './hooks/useHashRoute';
 import { useSimulationLoop } from './hooks/useSimulationLoop';
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
@@ -20,12 +21,6 @@ import {
   SimulationPageId,
   SolutionApproach,
 } from './types/physics';
-import {
-  CustomPresetStore,
-  exportPresetsAsJson,
-  loadCustomPresets,
-  saveCustomPresets,
-} from './utils/customPresets';
 import { sampleSimulationTimeline } from './utils/exportTelemetry';
 
 const DEFAULT_COORDS: CoordinateConfig = {
@@ -50,10 +45,15 @@ export default function App() {
   const [is3D, setIs3D] = useState(false);
   const [showLeft, setShowLeft] = useState(true);
   const [showRight, setShowRight] = useState(true);
-  const [showVelocity, setShowVelocity] = useState(true);
+  const [activeLayers, setActiveLayers] = useState<LayerId[]>(['motion']);
+  const [visibleQuantities, setVisibleQuantities] = useState<string[]>(['velocity']);
+  const [splitComponents, setSplitComponents] = useState(false);
+  const [hoveredQuantity, setHoveredQuantity] = useState<string | null>(null);
+  const [pinnedQuantities, setPinnedQuantities] = useState<string[]>([]);
+  const [precision, setPrecision] = useState(4);
+  const [valueChanged, setValueChanged] = useState(false);
   const [showCatalog, setShowCatalog] = useState(false);
-
-  const [customStore, setCustomStore] = useState<CustomPresetStore>(() => loadCustomPresets());
+  const [currentCatalogId, setCurrentCatalogId] = useState<string | null>(null);
 
   const activeModule = MODULE_MAP[activePage];
   const [activePresetId, setActivePresetId] = useState<string>(activeModule.presets[0].id);
@@ -75,6 +75,12 @@ export default function App() {
   const [isPlaying, setIsPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
 
+  const handleParamChange = (key: string, value: number) => {
+    setParams((prev) => ({ ...prev, [key]: value }));
+    setValueChanged(true);
+    window.setTimeout(() => setValueChanged(false), 650);
+  };
+
   const applyPreset = useCallback((preset: ProblemPreset, fallbackApproach: SolutionApproach) => {
     setActivePresetId(preset.id);
     setParams({ ...preset.params });
@@ -88,16 +94,12 @@ export default function App() {
 
   useEffect(() => {
     const mod = MODULE_MAP[activePage];
-    const belongsToPage =
-      mod.presets.some((p) => p.id === activePresetId) ||
-      (customStore[activePage] ?? []).some((p) => p.id === activePresetId);
-    if (!belongsToPage) {
-      applyPreset(mod.presets[0], mod.supportsApproaches[0]);
-    }
-  }, [activePage, activePresetId, applyPreset, customStore]);
+    if (!mod.presets.some((p) => p.id === activePresetId)) applyPreset(mod.presets[0], mod.supportsApproaches[0]);
+  }, [activePage, activePresetId, applyPreset]);
 
   const handleSelectPage = useCallback(
     (id: SimulationPageId) => {
+      setCurrentCatalogId(null);
       navigatePage(id);
       const mod = MODULE_MAP[id];
       applyPreset(mod.presets[0], mod.supportsApproaches[0]);
@@ -107,6 +109,7 @@ export default function App() {
 
   const handleSelectCatalogProblem = useCallback(
     (problem: CatalogProblem) => {
+      setCurrentCatalogId(problem.id);
       navigatePage(problem.pageId);
       const mod = MODULE_MAP[problem.pageId];
       const matchedPreset =
@@ -120,72 +123,6 @@ export default function App() {
     },
     [applyPreset, navigatePage]
   );
-
-  const handleSaveCustomPreset = useCallback(
-    (title: string, description: string) => {
-      const preset: ProblemPreset = {
-        id: `custom-${Date.now()}`,
-        title,
-        source: 'Custom',
-        description,
-        params: { ...params },
-        defaultCoords: { ...coords },
-        defaultForces: { ...forces },
-        defaultScope: scope,
-        defaultApproach: approach,
-        isCustom: true,
-      };
-      setCustomStore((prev) => {
-        const next: CustomPresetStore = {
-          ...prev,
-          [activePage]: [preset, ...(prev[activePage] ?? [])],
-        };
-        saveCustomPresets(next);
-        return next;
-      });
-      setActivePresetId(preset.id);
-    },
-    [activePage, approach, coords, forces, params, scope]
-  );
-
-  const handleDeleteCustomPreset = useCallback(
-    (presetId: string) => {
-      setCustomStore((prev) => {
-        const updated = (prev[activePage] ?? []).filter((p) => p.id !== presetId);
-        const next: CustomPresetStore = { ...prev, [activePage]: updated };
-        saveCustomPresets(next);
-        return next;
-      });
-      if (activePresetId === presetId) {
-        applyPreset(activeModule.presets[0], activeModule.supportsApproaches[0]);
-      }
-    },
-    [activeModule, activePage, activePresetId, applyPreset]
-  );
-
-  const handleImportCustomPresets = useCallback((rawJson: string) => {
-    try {
-      const parsed = JSON.parse(rawJson) as CustomPresetStore;
-      if (!parsed || typeof parsed !== 'object') return;
-      setCustomStore((prev) => {
-        const merged: CustomPresetStore = { ...prev };
-        for (const [page, list] of Object.entries(parsed)) {
-          if (Array.isArray(list)) {
-            const key = page as SimulationPageId;
-            const existingIds = new Set((merged[key] ?? []).map((p) => p.id));
-            const additions = list
-              .filter((p) => p && typeof p.title === 'string' && !existingIds.has(p.id))
-              .map((p) => ({ ...p, isCustom: true, source: 'Custom' }));
-            merged[key] = [...additions, ...(merged[key] ?? [])];
-          }
-        }
-        saveCustomPresets(merged);
-        return merged;
-      });
-    } catch {
-      // Ignore malformed JSON imports
-    }
-  }, []);
 
   const simState = useMemo(
     () => activeModule.evaluate(t, params, forces, coords, scope, approach),
@@ -209,8 +146,6 @@ export default function App() {
     a.click();
   };
 
-  const pageCustomPresets = customStore[activePage] ?? [];
-
   return (
     <div className="h-screen w-screen flex flex-col overflow-hidden bg-[#FAF9F6] text-slate-900">
       <TopNav
@@ -218,7 +153,6 @@ export default function App() {
         onSelectPage={handleSelectPage}
         is3D={is3D}
         onToggle3D={setIs3D}
-        showLeft={showLeft}
         onToggleLeft={() => setShowLeft((v) => !v)}
         showRight={showRight}
         onToggleRight={() => setShowRight((v) => !v)}
@@ -229,48 +163,36 @@ export default function App() {
         open={showCatalog}
         onClose={() => setShowCatalog(false)}
         onSelectProblem={handleSelectCatalogProblem}
+        currentProblemId={currentCatalogId}
       />
 
       <div className="flex-1 flex min-h-0 overflow-hidden">
         {showLeft && (
           <WorkflowControls
             module={activeModule}
-            customPresets={pageCustomPresets}
             activePresetId={activePresetId}
-            onSelectPreset={(p) => applyPreset(p, activeModule.supportsApproaches[0])}
-            onSaveCustomPreset={handleSaveCustomPreset}
-            onDeleteCustomPreset={handleDeleteCustomPreset}
-            onExportCustomPresets={() => exportPresetsAsJson(customStore)}
-            onImportCustomPresets={handleImportCustomPresets}
-            scope={scope}
-            onChangeScope={setScope}
-            approach={approach}
-            onChangeApproach={setApproach}
-            coords={coords}
-            onChangeCoords={setCoords}
-            forces={forces}
-            onToggleForce={(key) => setForces((prev) => ({ ...prev, [key]: !prev[key] }))}
             params={params}
-            onChangeParam={(key, val) => setParams((prev) => ({ ...prev, [key]: val }))}
+            onChangeParam={handleParamChange}
+            currentProblemTitle={PROBLEM_CATALOG.find((problem) => problem.id === currentCatalogId)?.title}
+            onOpenCatalog={() => setShowCatalog(true)}
           />
         )}
 
         <main className="flex-1 relative flex flex-col min-w-0">
+          {currentCatalogId && <div className="absolute left-4 top-4 z-10 flex items-center gap-1 rounded-xl border border-slate-200/80 bg-white/90 p-1 shadow-sm backdrop-blur">
+            {([-1, 1] as const).map((delta) => {
+              const current = PROBLEM_CATALOG.find((problem) => problem.id === currentCatalogId);
+              const sequence = current ? PROBLEM_CATALOG.filter((problem) => problem.source === current.source) : [];
+              const index = sequence.findIndex((problem) => problem.id === currentCatalogId);
+              const adjacent = sequence[index + delta];
+              return <button key={delta} disabled={!adjacent} onClick={() => adjacent && handleSelectCatalogProblem(adjacent)}
+                className="flex items-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-medium text-slate-600 hover:bg-slate-100 disabled:opacity-30"
+                title={adjacent?.title ?? 'No more problems in this chapter'}>
+                {delta < 0 ? <ArrowLeft size={13} /> : null}{delta < 0 ? 'Previous' : 'Next'}{delta > 0 ? <ArrowRight size={13} /> : null}
+              </button>;
+            })}
+          </div>}
           <div className="absolute top-4 right-4 z-10 flex items-center gap-2">
-            {!is3D && (
-              <button
-                onClick={() => setShowVelocity((v) => !v)}
-                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-[11px] font-medium backdrop-blur-xs transition-all cursor-pointer shadow-2xs ${
-                  showVelocity
-                    ? 'bg-teal-50/90 border-teal-200 text-teal-800'
-                    : 'bg-white/85 border-slate-200/80 text-slate-500 hover:text-slate-800'
-                }`}
-                title="Toggle velocity & acceleration component vectors"
-              >
-                <Navigation className="w-3.5 h-3.5" />
-                v, a
-              </button>
-            )}
             <button
               onClick={handleSnapshotPng}
               className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white/85 backdrop-blur-xs border border-slate-200/80 text-[11px] font-medium text-slate-600 hover:text-slate-900 hover:bg-white transition-all cursor-pointer shadow-2xs"
@@ -279,17 +201,57 @@ export default function App() {
               <Camera className="w-3.5 h-3.5" />
               PNG
             </button>
-            <div className="bg-white/85 backdrop-blur-xs border border-slate-200/80 rounded-xl px-3 py-1.5 text-right pointer-events-none shadow-2xs hidden md:block">
-              <div className="text-xs font-semibold text-slate-800">{activeModule.navLabel}</div>
-              <div className="text-[10px] text-slate-500">{activeModule.subtitle}</div>
-            </div>
           </div>
+
+          {!is3D && (
+            <div className="absolute top-4 left-4 z-10 max-w-[min(520px,calc(100%-24px))] rounded-2xl border border-white/80 bg-white/90 p-2.5 shadow-lg shadow-slate-900/5 backdrop-blur">
+              <div className="flex items-center gap-1.5">
+                {(['motion', 'forces', 'energy'] as LayerId[]).map((layer) => {
+                  const selected = activeLayers.includes(layer);
+                  return <button key={layer} onClick={() => {
+                    if (selected) {
+                      if (activeLayers.length > 1) setActiveLayers(activeLayers.filter((item) => item !== layer));
+                    } else if (activeLayers.length < 2) {
+                      setActiveLayers([...activeLayers, layer]);
+                      const items = getLayerItems(simState).filter((item) => item.layer === layer);
+                      setVisibleQuantities((current) => [...new Set([...current, ...items.slice(0, 3).map((item) => item.id)])]);
+                    }
+                  }} className={`px-2.5 py-1.5 rounded-xl text-xs font-medium ${selected ? 'text-white' : 'text-slate-500 hover:bg-slate-100'}`}
+                    style={selected ? { backgroundColor: LAYER_META[layer].tint } : undefined}>{LAYER_META[layer].label}</button>;
+                })}
+              </div>
+              <div className="mt-2 flex max-w-full flex-wrap items-center gap-1.5 border-t border-slate-100 pt-2">
+                {getLayerItems(simState).filter((item) => activeLayers.includes(item.layer)).map((item) => {
+                  const enabled = visibleQuantities.includes(item.id);
+                  return <button key={item.id} onClick={() => setVisibleQuantities((current) => enabled ? current.filter((id) => id !== item.id) : current.length < 4 ? [...current, item.id] : current)}
+                    className={`rounded-full px-2 py-1 text-[11px] ${enabled ? 'bg-slate-100 text-slate-700' : 'text-slate-400 hover:bg-slate-50'}`}>
+                    <span className={`mr-1 inline-block h-1.5 w-1.5 rounded-full ${enabled ? 'bg-current' : 'bg-slate-300'}`} />{item.name}
+                  </button>;
+                })}
+                <button onClick={() => setSplitComponents((value) => !value)} className={`ml-auto rounded-full px-2 py-1 text-[10px] ${splitComponents ? 'bg-indigo-50 text-indigo-700' : 'text-slate-400 hover:bg-slate-50'}`}>
+                  Split x / y {splitComponents ? 'On' : 'Off'}
+                </button>
+              </div>
+              <div className="px-1 pt-1 text-[9px] text-slate-400">
+                {activeLayers.filter((layer) => layer !== 'energy').map((layer) => {
+                  const items = getLayerItems(simState).filter((item) => item.layer === layer && visibleQuantities.includes(item.id) && item.vector);
+                  const max = Math.max(0, ...items.map((item) => item.value));
+                  const unit = items[0]?.unit ?? '';
+                  return <span key={layer} className="mr-2">{LAYER_META[layer].label} scale · {max.toFixed(1)} {unit}</span>;
+                })}
+                {visibleQuantities.some((id) => getLayerItems(simState).some((item) => item.id === id && item.value > 0 && item.value < Math.max(...getLayerItems(simState).map((candidate) => candidate.value)) * .12)) && <span>· short arrows marked tiny</span>}
+              </div>
+            </div>
+          )}
 
           <div className="flex-1 min-h-0">
             {is3D ? (
               <Scene3D state={simState} coords={coords} />
             ) : (
-              <SketchCanvas2D state={simState} coords={coords} showVelocity={showVelocity} />
+              <SketchCanvas2D state={simState} coords={coords}
+                activeLayers={activeLayers} visibleQuantities={visibleQuantities} hoveredQuantity={hoveredQuantity}
+                splitComponents={splitComponents} onHoverQuantity={setHoveredQuantity}
+                pinnedQuantities={pinnedQuantities} precision={precision} />
             )}
           </div>
 
@@ -330,6 +292,16 @@ export default function App() {
               setIsPlaying(false);
               setT(newT);
             }}
+            activeLayers={activeLayers}
+            visibleQuantities={visibleQuantities}
+            hoveredQuantity={hoveredQuantity}
+            onHoverQuantity={setHoveredQuantity}
+            splitComponents={splitComponents}
+            pinnedQuantities={pinnedQuantities}
+            onTogglePin={(id) => setPinnedQuantities((current) => current.includes(id) ? current.filter((item) => item !== id) : current.length < 2 ? [...current, id] : current)}
+            precision={precision}
+            onChangePrecision={setPrecision}
+            valueChanged={valueChanged}
           />
         )}
       </div>

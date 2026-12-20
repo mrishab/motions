@@ -1,5 +1,5 @@
 import React from 'react';
-import { Pause, Play, RotateCcw, SkipBack, SkipForward } from 'lucide-react';
+import { Pause, Play } from 'lucide-react';
 
 interface PlaybackBarProps {
   t: number;
@@ -21,43 +21,18 @@ export const PlaybackBar: React.FC<PlaybackBarProps> = ({
   isPlaying,
   speed,
   onTogglePlay,
-  onReset,
-  onStep,
   onSeek,
   onChangeSpeed,
 }) => {
-  const stepSize = Math.max(0.01, Number((tMax / 80).toFixed(3)));
-
   return (
     <div className="bg-white/95 backdrop-blur-md border border-slate-200/90 shadow-sm rounded-2xl px-4 py-2.5 flex items-center gap-3">
-      <div className="flex items-center gap-1">
-        <button
-          onClick={onReset}
-          className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 transition-colors cursor-pointer"
-          title="Reset (t = 0)"
-        >
-          <RotateCcw className="w-4 h-4" />
-        </button>
-        <button
-          onClick={() => onStep(-stepSize)}
-          className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 transition-colors cursor-pointer"
-          title={`Step Back (−${stepSize}s)`}
-        >
-          <SkipBack className="w-4 h-4" />
-        </button>
+      <div className="flex items-center">
         <button
           onClick={onTogglePlay}
           className="w-8 h-8 rounded-xl bg-slate-900 text-white flex items-center justify-center hover:bg-slate-800 transition-colors cursor-pointer shadow-xs"
           title={isPlaying ? 'Pause' : 'Play'}
         >
           {isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 ml-0.5" />}
-        </button>
-        <button
-          onClick={() => onStep(stepSize)}
-          className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 transition-colors cursor-pointer"
-          title={`Step Forward (+${stepSize}s)`}
-        >
-          <SkipForward className="w-4 h-4" />
         </button>
       </div>
 
@@ -79,21 +54,12 @@ export const PlaybackBar: React.FC<PlaybackBarProps> = ({
         </span>
       </div>
 
-      <div className="flex items-center gap-0.5 bg-slate-100 p-0.5 rounded-lg">
-        {SPEEDS.map((s) => (
-          <button
-            key={s}
-            onClick={() => onChangeSpeed(s)}
-            className={`px-2 py-1 rounded-md text-[11px] font-mono font-medium transition-all cursor-pointer ${
-              speed === s
-                ? 'bg-white text-slate-900 shadow-xs'
-                : 'text-slate-500 hover:text-slate-800'
-            }`}
-          >
-            {s}×
-          </button>
-        ))}
-      </div>
+      <label className="flex items-center gap-1.5 text-[11px] text-slate-400">
+        <span>Speed</span>
+        <select value={speed} onChange={(e) => onChangeSpeed(Number(e.target.value))} className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs text-slate-700">
+          {SPEEDS.map((s) => <option key={s} value={s}>{s}×</option>)}
+        </select>
+      </label>
     </div>
   );
 };

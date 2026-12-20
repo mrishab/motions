@@ -1,7 +1,6 @@
 import React from 'react';
-import { BookOpen, Box, Compass, Layers, PanelLeft, PanelRight } from 'lucide-react';
+import { Box, ChevronDown, Compass, Layers, Menu, Search } from 'lucide-react';
 import { SIMULATION_MODULES } from '../../engine';
-import { PROBLEM_CATALOG } from '../../data/problemCatalog';
 import { SimulationPageId } from '../../types/physics';
 
 interface TopNavProps {
@@ -9,7 +8,6 @@ interface TopNavProps {
   onSelectPage: (id: SimulationPageId) => void;
   is3D: boolean;
   onToggle3D: (val: boolean) => void;
-  showLeft: boolean;
   onToggleLeft: () => void;
   showRight: boolean;
   onToggleRight: () => void;
@@ -17,110 +15,37 @@ interface TopNavProps {
 }
 
 export const TopNav: React.FC<TopNavProps> = ({
-  activePage,
-  onSelectPage,
-  is3D,
-  onToggle3D,
-  showLeft,
-  onToggleLeft,
-  showRight,
-  onToggleRight,
-  onOpenCatalog,
-}) => {
-  return (
-    <header className="h-14 border-b border-slate-200/90 bg-white/95 backdrop-blur-md px-3.5 flex items-center justify-between gap-3 shrink-0 z-20">
-      <div className="flex items-center gap-2 shrink-0">
-        <button
-          onClick={onToggleLeft}
-          className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
-            showLeft
-              ? 'text-slate-700 bg-slate-100'
-              : 'text-slate-400 hover:text-slate-700 hover:bg-slate-100'
-          }`}
-          title={showLeft ? 'Hide Controls Panel' : 'Show Controls Panel'}
-        >
-          <PanelLeft className="w-4 h-4" />
-        </button>
+  activePage, onSelectPage, is3D, onToggle3D, onToggleLeft,
+  showRight, onToggleRight, onOpenCatalog,
+}) => (
+  <header className="h-[62px] border-b border-slate-200/70 bg-white px-5 flex items-center gap-5 shrink-0 z-20">
+    <button onClick={onToggleLeft} className="p-2 rounded-lg text-slate-500 hover:bg-slate-100" aria-label="Toggle problem panel">
+      <Menu className="w-[18px] h-[18px]" />
+    </button>
+    <div className="flex items-center gap-2.5 shrink-0">
+      <div className="w-8 h-8 rounded-xl bg-slate-900 text-white grid place-items-center"><Compass size={17} /></div>
+      <span className="font-semibold tracking-tight">Motions</span>
+    </div>
 
-        <div className="flex items-center gap-2 pl-0.5">
-          <div className="w-7 h-7 rounded-lg bg-slate-900 text-white flex items-center justify-center shadow-xs">
-            <Compass className="w-4 h-4" />
-          </div>
-          <div className="leading-tight hidden sm:block">
-            <span className="font-semibold text-sm tracking-tight text-slate-900 block">
-              Motions
-            </span>
-            <span className="text-[10px] uppercase tracking-wider text-slate-400 font-medium block">
-              Mechanics Studio
-            </span>
-          </div>
-        </div>
-      </div>
+    <label className="relative ml-2 flex items-center min-w-[210px]">
+      <span className="sr-only">Choose chapter</span>
+      <select value={activePage} onChange={(e) => onSelectPage(e.target.value as SimulationPageId)}
+        className="appearance-none w-full rounded-xl border border-slate-200 bg-slate-50 pl-3 pr-9 py-2 text-sm font-medium text-slate-700 cursor-pointer">
+        {SIMULATION_MODULES.map((mod) => <option key={mod.id} value={mod.id}>{mod.navLabel}</option>)}
+      </select>
+      <ChevronDown size={15} className="absolute right-3 text-slate-400 pointer-events-none" />
+    </label>
+    <button onClick={onOpenCatalog} className="flex items-center gap-2 px-3 py-2 rounded-xl text-sm text-slate-500 hover:bg-slate-100">
+      <Search size={16} /><span className="hidden md:inline">Find a problem</span>
+    </button>
+    <div className="flex-1" />
 
-      <nav className="flex items-center gap-1 overflow-x-auto py-1 no-scrollbar">
-        {SIMULATION_MODULES.map((mod) => {
-          const active = mod.id === activePage;
-          return (
-            <button
-              key={mod.id}
-              onClick={() => onSelectPage(mod.id)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-all cursor-pointer ${
-                active
-                  ? 'bg-slate-900 text-white shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-              }`}
-            >
-              {mod.navLabel}
-            </button>
-          );
-        })}
-      </nav>
-
-      <div className="flex items-center gap-2 shrink-0">
-        <button
-          onClick={onOpenCatalog}
-          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200/80 text-xs font-medium transition-all cursor-pointer"
-          title="Browse all course problems mapped to simulations"
-        >
-          <BookOpen className="w-3.5 h-3.5" />
-          <span className="hidden lg:inline">Catalog ({PROBLEM_CATALOG.length})</span>
-        </button>
-
-        <div className="flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200/80">
-          <button
-            onClick={() => onToggle3D(false)}
-            className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium transition-all cursor-pointer ${
-              !is3D ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500 hover:text-slate-800'
-            }`}
-            title="2D Sketched Blueprint Canvas"
-          >
-            <Layers className="w-3.5 h-3.5" />
-            2D
-          </button>
-          <button
-            onClick={() => onToggle3D(true)}
-            className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium transition-all cursor-pointer ${
-              is3D ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500 hover:text-slate-800'
-            }`}
-            title="Interactive 3D Three.js Scene"
-          >
-            <Box className="w-3.5 h-3.5" />
-            3D
-          </button>
-        </div>
-
-        <button
-          onClick={onToggleRight}
-          className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
-            showRight
-              ? 'text-slate-700 bg-slate-100'
-              : 'text-slate-400 hover:text-slate-700 hover:bg-slate-100'
-          }`}
-          title={showRight ? 'Hide Telemetry Panel' : 'Show Telemetry Panel'}
-        >
-          <PanelRight className="w-4 h-4" />
-        </button>
-      </div>
-    </header>
-  );
-};
+    <div className="flex items-center rounded-xl bg-slate-100 p-1">
+      <button onClick={() => onToggle3D(false)} className={`px-2.5 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 ${!is3D ? 'bg-white shadow-sm text-slate-900' : 'text-slate-500'}`}><Layers size={15} />2D</button>
+      <button onClick={() => onToggle3D(true)} className={`px-2.5 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 ${is3D ? 'bg-white shadow-sm text-slate-900' : 'text-slate-500'}`}><Box size={15} />3D</button>
+    </div>
+    <button onClick={onToggleRight} className={`p-2 rounded-lg ${showRight ? 'text-slate-700 bg-slate-100' : 'text-slate-400 hover:bg-slate-100'}`} title="Toggle results panel" aria-label="Toggle results panel">
+      <Menu className="w-[18px] h-[18px]" />
+    </button>
+  </header>
+);
